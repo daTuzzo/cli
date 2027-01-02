@@ -225,16 +225,21 @@ func findExitCoder(err error) (ExitCoder, bool) {
 		case ExitCoder:
 			return e, true
 		case MultiError:
+			// Do not ask its As method, which may find the first exit code.
 			for _, child := range slices.Backward(e.Errors()) {
 				if exitErr, ok := findExitCoder(child); ok {
 					return exitErr, true
 				}
 			}
 			return nil, false
-		case interface{ As(any) bool }:
-			// Preserve the usual matching rules for custom errors.
-			return errors.AsType[ExitCoder](err)
-		case interface{ Unwrap() []error }:
+		}
+		if e, ok := err.(interface{ As(any) bool }); ok {
+			var exitErr ExitCoder
+			if e.As(&exitErr) {
+				return exitErr, true
+			}
+		}
+		if e, ok := err.(interface{ Unwrap() []error }); ok {
 			// Like errors.As, use the first match among joined errors.
 			for _, child := range e.Unwrap() {
 				if exitErr, ok := findExitCoder(child); ok {
