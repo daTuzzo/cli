@@ -178,7 +178,8 @@ var UsageCommandHelp = "Shows a list of commands or help for one command"
     command
 
 var VersionPrinter = DefaultPrintVersion
-    VersionPrinter prints the version for the root Command.
+    VersionPrinter prints the version for the given command, which can be a
+    subcommand without a version of its own.
 
 
 FUNCTIONS
@@ -195,6 +196,7 @@ func DefaultPrintHelpCustom(out io.Writer, templ string, data any, customFuncs m
 
 func DefaultPrintVersion(cmd *Command)
     DefaultPrintVersion is the default implementation of VersionPrinter.
+    It prints the version of cmd, or of its nearest ancestor that has one.
 
 func DefaultRootCommandComplete(ctx context.Context, cmd *Command)
     DefaultRootCommandComplete prints the list of subcommands as the default
@@ -238,7 +240,7 @@ func ShowSubcommandHelpAndExit(cmd *Command, exitCode int)
     ShowSubcommandHelp and exits with exit code.
 
 func ShowVersion(cmd *Command)
-    ShowVersion prints the version number of the root Command.
+    ShowVersion prints the version for the given command via VersionPrinter.
 
 
 TYPES
