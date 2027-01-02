@@ -18,8 +18,8 @@ type commandCategories []*commandCategory
 func newCommandCategories(cmd *Command) CommandCategories {
 	categories := &commandCategories{}
 	for _, subCmd := range cmd.Commands {
-		// Like VisibleCommands, a subcommand's help leaves out the help command.
-		if cmd.parent != nil && subCmd.Name == helpName {
+		// Like VisibleCommands, a subcommand's help leaves out the built-in help command.
+		if cmd.parent != nil && subCmd.builtInHelp {
 			continue
 		}
 		categories.AddCommand(subCmd.Category, subCmd)
