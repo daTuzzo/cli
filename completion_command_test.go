@@ -213,6 +213,23 @@ func TestCompletionCommandReadArgsFromStdin(t *testing.T) {
 	assert.Equal(t, int(stdin.Size()), stdin.Len(), "stdin was read")
 }
 
+func TestCompletionCommandPrefixSkipsStdin(t *testing.T) {
+	stdin := strings.NewReader("typed later\n")
+	cmd := &Command{
+		EnableShellCompletion: true,
+		PrefixMatchCommands:   true,
+		ReadArgsFromStdin:     true,
+		Reader:                stdin,
+		Commands:              []*Command{{Name: "commit", Action: printArgs}},
+	}
+
+	assert.Contains(t, mustRun(t, cmd, "compl", "bash"), "complete -o bashdefault")
+	assert.Equal(t, int(stdin.Size()), stdin.Len(), "stdin was read")
+
+	// The visible command wins over the hidden completion command.
+	assert.Equal(t, `app commit ["typed" "later"]`, mustRun(t, cmd, "com"))
+}
+
 // A validator for the arguments of the app must not reject the name of the
 // shell, or "source <(app completion bash)" loads nothing.
 func TestCompletionCommandSkipsArgValidator(t *testing.T) {

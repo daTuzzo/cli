@@ -122,13 +122,13 @@ func (cmd *Command) Run(ctx context.Context, osArgs []string) (deferErr error) {
 	return deferErr
 }
 
-// runsCompletionCommand reports whether osArgs start with the name of the
-// completion command, after the name of the program.
+// runsCompletionCommand reports whether the first argument after the name of
+// the program selects the completion command.
 func (cmd *Command) runsCompletionCommand(osArgs []string) bool {
 	if len(osArgs) < 2 {
 		return false
 	}
-	subCmd := cmd.Command(osArgs[1])
+	subCmd, _ := cmd.matchCommand(osArgs[1])
 	return subCmd != nil && subCmd.isCompletionCommand
 }
 
