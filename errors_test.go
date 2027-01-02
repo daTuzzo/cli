@@ -39,6 +39,33 @@ type asError struct{ error }
 
 func (e asError) As(target any) bool { return errors.As(e.error, target) }
 
+// wrappedAsError implements both As (for another type) and Unwrap() error.
+type wrappedAsError struct{ err error }
+
+func (e wrappedAsError) Error() string { return "wrapped: " + e.err.Error() }
+func (e wrappedAsError) Unwrap() error { return e.err }
+func (wrappedAsError) As(any) bool     { return false }
+
+// joinedAsError implements both As (for another type) and Unwrap() []error.
+type joinedAsError struct{ errs []error }
+
+func (e joinedAsError) Error() string   { return errors.Join(e.errs...).Error() }
+func (e joinedAsError) Unwrap() []error { return e.errs }
+func (joinedAsError) As(any) bool       { return false }
+
+// asMultiError is a MultiError whose As method finds the first match, like the
+// one of go.uber.org/multierr before v1.10.
+type asMultiError struct{ MultiError }
+
+func (e asMultiError) As(target any) bool {
+	for _, err := range e.Errors() {
+		if errors.As(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestExit(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -281,6 +308,24 @@ func TestHandleExitCoder(t *testing.T) {
 		{
 			name:       "last exit code of a multi error wrapped with another error",
 			err:        fmt.Errorf("%w: %w", errors.New("deploy"), zeroThenThree),
+			wantCodes:  []int{3},
+			wantOutput: "deploy: a\nb\n",
+		},
+		{
+			name:       "last exit code of a multi error wrapped by a custom As error",
+			err:        wrappedAsError{zeroThenThree},
+			wantCodes:  []int{3},
+			wantOutput: "wrapped: a\nb\n",
+		},
+		{
+			name:       "last exit code of a multi error joined by a custom As error",
+			err:        joinedAsError{[]error{errors.New("deploy"), zeroThenThree}},
+			wantCodes:  []int{3},
+			wantOutput: "deploy\na\nb\n",
+		},
+		{
+			name:       "last exit code of a wrapped multi error with a custom As method",
+			err:        fmt.Errorf("deploy: %w", asMultiError{zeroThenThree}),
 			wantCodes:  []int{3},
 			wantOutput: "deploy: a\nb\n",
 		},
