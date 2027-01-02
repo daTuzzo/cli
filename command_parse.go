@@ -27,6 +27,10 @@ type parser struct {
 	// whether the last argument is the value of the flag before it
 	lastIsValue bool
 
+	// whether stdin may have more arguments, which addStdin has not read yet
+	stdinPending bool
+	stdinErr     error
+
 	// what firstCommand returns, once it is known
 	first    *Command
 	firstErr error
@@ -44,12 +48,49 @@ func (p *parser) firstCommand(name string) (*Command, error) {
 	return p.first, p.firstErr
 }
 
+// addStdin adds the arguments from stdin after those of the command line, unless
+// the completion command will run. A shell runs that one when it starts, as in
+// "source <(app completion bash)", so reading stdin, which is the user's
+// terminal, would block the shell.
+func (p *parser) addStdin() {
+	if p.stdinPending && !p.selectsCompletionCommand() {
+		var args []string
+		args, p.stdinErr = p.cmd.parseArgsFromStdin()
+		p.rest = append(p.rest, args...)
+	}
+	p.stdinPending = false
+}
+
+// selectsCompletionCommand reports whether the first argument that is no flag
+// selects the completion command. The flags before it have been parsed.
+func (p *parser) selectsCompletionCommand() bool {
+	args := slices.Concat(p.args, p.rest)
+	// After the help or version flag, no command will run.
+	if len(args) == 0 || p.cmd.checkHelp() || p.cmd.checkVersion() {
+		return false
+	}
+	// A flag that is not parsed yet, or a "--", is not the name of a command.
+	if token := strings.TrimSpace(args[0]); token != "" && p.isFlag(token) {
+		return false
+	}
+	subCmd, _ := p.firstCommand(args[0])
+	return subCmd != nil && subCmd.isCompletionCommand
+}
+
 // parse parses arguments until none are left, or until the rest is not for this
 // parser. An error leaves the arguments before the wrong one in p.args.
 func (p *parser) parse() error {
 	tracef("parsing flags from arguments %[1]q (cmd=%[2]q)", p.rest, p.cmd.Name)
 
-	for len(p.rest) > 0 {
+	for {
+		// What to do with an argument can depend on the one after it, such as
+		// the value of a flag. After the last one, that comes from stdin.
+		if len(p.rest) < 2 {
+			p.addStdin()
+		}
+		if len(p.rest) == 0 {
+			break
+		}
 		// The trimmed copy only classifies the argument. The action receives
 		// the argument itself, byte for byte.
 		token := strings.TrimSpace(p.rest[0])
@@ -88,6 +129,7 @@ func (p *parser) keep() {
 // completion, which needs an incomplete flag as the last argument to suggest
 // something for it.
 func (p *parser) keepRest() {
+	p.addStdin()
 	p.args = append(p.args, p.rest...)
 	p.rest = nil
 }

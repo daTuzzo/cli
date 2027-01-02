@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -228,6 +229,90 @@ func TestCompletionCommandPrefixSkipsStdin(t *testing.T) {
 
 	// The visible command wins over the hidden completion command.
 	assert.Equal(t, `app commit ["typed" "later"]`, mustRun(t, cmd, "com"))
+}
+
+// The parser finds the completion command, so stdin is not read wherever the
+// command line has it, and only then.
+func TestCompletionCommandSkipsStdin(t *testing.T) {
+	zero := 0
+	tests := []struct {
+		name  string
+		setup func(*Command)
+		args  []string
+		reads bool
+	}{
+		{name: "without a shell", args: []string{"completion"}},
+		{name: "after a flag", args: []string{"--debug", "completion", "bash"}},
+		{name: "after the value of a flag", args: []string{"--name", "x", "completion", "bash"}},
+		{name: "without a shell after a flag", args: []string{"--debug", "completion"}},
+		{name: "after a double dash", args: []string{"--", "completion", "bash"}},
+		{
+			name:  "after a double dash with a default command",
+			setup: func(cmd *Command) { cmd.DefaultCommand = "commit" },
+			args:  []string{"--", "completion", "bash"},
+		},
+		{
+			name:  "abbreviation after a flag",
+			setup: func(cmd *Command) { cmd.PrefixMatchCommands = true },
+			args:  []string{"--debug", "compl", "bash"},
+		},
+		{
+			name:  "without flag parsing",
+			setup: func(cmd *Command) { cmd.SkipFlagParsing = true },
+			args:  []string{"completion", "bash"},
+		},
+		{
+			name:  "with StopOnNthArg",
+			setup: func(cmd *Command) { cmd.StopOnNthArg = &zero },
+			args:  []string{"completion", "bash"},
+		},
+		{name: "value of a flag", args: []string{"--name", "completion"}, reads: true},
+		{name: "second argument", args: []string{"commit", "completion"}, reads: true},
+		{name: "after an empty argument", args: []string{"", "completion"}, reads: true},
+		{name: "after the help flag", args: []string{"--help", "completion"}, reads: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdin := strings.NewReader("typed later\n")
+			cmd := &Command{
+				EnableShellCompletion: true,
+				ReadArgsFromStdin:     true,
+				Reader:                stdin,
+				Flags:                 []Flag{&BoolFlag{Name: "debug"}, &StringFlag{Name: "name"}},
+				Commands:              []*Command{{Name: "commit", Action: printArgs}},
+				Action:                printArgs,
+			}
+			if tt.setup != nil {
+				tt.setup(cmd)
+			}
+			mustRun(t, cmd, tt.args...)
+			assert.Equal(t, tt.reads, stdin.Len() == 0, "whether stdin was read")
+		})
+	}
+}
+
+// A custom matcher can select the completion command too. It sees the argument
+// only once.
+func TestCompletionCommandSuggestCommandFuncSkipsStdin(t *testing.T) {
+	for _, prefixMatch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("PrefixMatchCommands=%t", prefixMatch), func(t *testing.T) {
+			var asked []string
+			stdin := strings.NewReader("typed later\n")
+			out := mustRun(t, &Command{
+				EnableShellCompletion: true,
+				PrefixMatchCommands:   prefixMatch,
+				ReadArgsFromStdin:     true,
+				Reader:                stdin,
+				SuggestCommandFunc: func(commands []*Command, name string) string {
+					asked = append(asked, name)
+					return SuggestCommand(commands, name)
+				},
+			}, "compl", "bash")
+			assert.Contains(t, out, "complete -o bashdefault")
+			assert.Equal(t, int(stdin.Size()), stdin.Len(), "stdin was read")
+			assert.Equal(t, []string{"compl"}, asked)
+		})
+	}
 }
 
 // A validator for the arguments of the app must not reject the name of the

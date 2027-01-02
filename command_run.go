@@ -122,16 +122,6 @@ func (cmd *Command) Run(ctx context.Context, osArgs []string) (deferErr error) {
 	return deferErr
 }
 
-// runsCompletionCommand reports whether the first argument after the name of
-// the program selects the completion command.
-func (cmd *Command) runsCompletionCommand(osArgs []string) bool {
-	if len(osArgs) < 2 {
-		return false
-	}
-	subCmd, _ := cmd.matchCommand(osArgs[1])
-	return subCmd != nil && subCmd.isCompletionCommand
-}
-
 // run runs cmd with its arguments, which start with its name. It returns the
 // context that After gets: the one that the innermost command ended with.
 func (cmd *Command) run(ctx context.Context, osArgs []string) (_ context.Context, deferErr error) {
@@ -156,11 +146,17 @@ func (cmd *Command) run(ctx context.Context, osArgs []string) (_ context.Context
 	}()
 
 	p := parser{cmd: cmd, rest: args, args: []string{}}
+	// A completion request is about the words on the command line. Its stdin is
+	// the user's terminal, so reading it would block the shell.
+	p.stdinPending = cmd.ReadArgsFromStdin && cmd.parent == nil && !cmd.shellCompletion
 	cmd.initAppliedFlags()
 	if cmd.SkipFlagParsing {
 		p.keepRest()
 	} else {
 		err = p.parse()
+	}
+	if p.stdinErr != nil {
+		return ctx, p.stdinErr
 	}
 	cmd.parsedArgs = &stringSliceArgs{p.args}
 	cmd.lastArgIsValue = p.lastIsValue
@@ -236,22 +232,9 @@ func (cmd *Command) prepare(ctx context.Context, osArgs []string) (context.Conte
 	}
 	isRoot := cmd.parent == nil
 
-	var stdinArgs []string
 	if isRoot {
 		osArgs = cmd.takeCompletionFlag(osArgs)
 		tracef("setting cmd.shellCompletion=%[1]v (cmd=%[2]q)", cmd.shellCompletion, cmd.Name)
-
-		// A completion request is about the words on the command line. Its
-		// stdin is the user's terminal, so reading it would block the shell.
-		// So would reading it for the completion command, which a shell runs
-		// when it starts, as in "source <(app completion bash)".
-		if cmd.ReadArgsFromStdin && !cmd.shellCompletion && !cmd.runsCompletionCommand(osArgs) {
-			var err error
-			stdinArgs, err = cmd.parseArgsFromStdin()
-			if err != nil {
-				return ctx, nil, err
-			}
-		}
 	}
 
 	ctx = context.WithValue(ctx, commandContextKey, cmd)
@@ -274,10 +257,9 @@ func (cmd *Command) prepare(ctx context.Context, osArgs []string) (context.Conte
 		}
 	}
 
-	// Skip the program name before appending stdin. Tail returns a copy,
-	// so the append can't change the caller's slice.
-	args := (&stringSliceArgs{osArgs}).Tail()
-	return ctx, append(args, stdinArgs...), nil
+	// Skip the program name. Tail returns a copy, so the parser can append the
+	// arguments from stdin without changing the caller's slice.
+	return ctx, (&stringSliceArgs{osArgs}).Tail(), nil
 }
 
 // restoreFlagValues undoes what the last run changed in the objects that flags

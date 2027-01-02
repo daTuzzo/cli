@@ -1647,6 +1647,87 @@ func TestRunReadArgsFromStdinKeepsArguments(t *testing.T) {
 	assert.Equal(t, []string{"app", "a", "", ""}, args[:4])
 }
 
+// The arguments from stdin are parsed as if they were at the end of the command
+// line, whatever its last argument is.
+func TestRunReadArgsFromStdinContinuesCommandLine(t *testing.T) {
+	one := 1
+	tests := []struct {
+		name  string
+		setup func(*Command)
+		args  []string
+		input string
+		want  string
+	}{
+		{name: "value of a flag", args: []string{"--name"}, input: "x y", want: `app "x" ["y"]`},
+		{name: "after a flag", args: []string{"--name", "x"}, input: "--name y z", want: `app "y" ["z"]`},
+		{name: "after a double dash", args: []string{"--"}, input: "--name x", want: `app "" ["--name" "x"]`},
+		{name: "subcommand", args: []string{"--name", "x"}, input: "deploy --force y", want: `app deploy true ["y"]`},
+		{name: "subcommand after the last flag", args: []string{"--name=x"}, input: "deploy y", want: `app deploy false ["y"]`},
+		{name: "flag of a subcommand", args: []string{"deploy"}, input: "--force x", want: `app deploy true ["x"]`},
+		{name: "after a subcommand", args: []string{"deploy", "x"}, input: "--force", want: `app deploy true ["x"]`},
+		{
+			name:  "flag of an abbreviated subcommand",
+			setup: func(cmd *Command) { cmd.PrefixMatchCommands = true },
+			args:  []string{"dep"},
+			input: "--force x",
+			want:  `app deploy true ["x"]`,
+		},
+		{
+			name:  "flag of the default command",
+			setup: func(cmd *Command) { cmd.DefaultCommand = "deploy" },
+			args:  []string{"--force", "x"},
+			input: "y",
+			want:  `app deploy true ["x" "y"]`,
+		},
+		{
+			name:  "default command after a double dash",
+			setup: func(cmd *Command) { cmd.DefaultCommand = "deploy" },
+			args:  []string{"--"},
+			input: "x",
+			want:  `app deploy false ["x"]`,
+		},
+		{
+			name:  "without flag parsing",
+			setup: func(cmd *Command) { cmd.SkipFlagParsing = true },
+			args:  []string{"--name"},
+			input: "x",
+			want:  `app "" ["--name" "x"]`,
+		},
+		{
+			name:  "with StopOnNthArg",
+			setup: func(cmd *Command) { cmd.StopOnNthArg = &one },
+			args:  []string{"x", "--name", "y"},
+			input: "z",
+			want:  `app "" ["x" "--name" "y" "z"]`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := &Command{
+				ReadArgsFromStdin: true,
+				Reader:            strings.NewReader(tt.input),
+				Flags:             []Flag{&StringFlag{Name: "name"}},
+				Action: func(_ context.Context, cmd *Command) error {
+					_, err := fmt.Fprintf(cmd.Writer, "app %q %q", cmd.String("name"), cmd.Args().Slice())
+					return err
+				},
+				Commands: []*Command{{
+					Name:  "deploy",
+					Flags: []Flag{&BoolFlag{Name: "force"}},
+					Action: func(_ context.Context, cmd *Command) error {
+						_, err := fmt.Fprintf(cmd.Writer, "app deploy %t %q", cmd.Bool("force"), cmd.Args().Slice())
+						return err
+					},
+				}},
+			}
+			if tt.setup != nil {
+				tt.setup(cmd)
+			}
+			assert.Equal(t, tt.want, mustRun(t, cmd, tt.args...))
+		})
+	}
+}
+
 func TestRunReadArgsFromStdinPreservesInputAfterTerminator(t *testing.T) {
 	tests := []struct {
 		name    string
