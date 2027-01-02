@@ -296,11 +296,12 @@ func (cmd *Command) VisibleCategories() []CommandCategory {
 	return ret
 }
 
-// VisibleCommands returns a slice of the Commands with Hidden=false
+// VisibleCommands returns a slice of the Commands with Hidden=false, without the
+// built-in help command
 func (cmd *Command) VisibleCommands() []*Command {
 	var ret []*Command
 	for _, command := range cmd.Commands {
-		if command.Hidden || command.Name == helpName {
+		if command.Hidden || command.builtInHelp {
 			continue
 		}
 		ret = append(ret, command)

@@ -949,7 +949,8 @@ func (cmd *Command) VisibleCategories() []CommandCategory
     Hidden=false
 
 func (cmd *Command) VisibleCommands() []*Command
-    VisibleCommands returns a slice of the Commands with Hidden=false
+    VisibleCommands returns a slice of the Commands with Hidden=false, without
+    the built-in help command
 
 func (cmd *Command) VisibleFlagCategories() []VisibleFlagCategory
     VisibleFlagCategories returns a slice containing all the visible flag

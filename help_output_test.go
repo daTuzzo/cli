@@ -910,3 +910,29 @@ func TestHelpWriteError(t *testing.T) {
 	require.NoError(t, cmd.Run(t.Context(), []string{"app", "--help"}))
 	assert.Equal(t, "CLI TEMPLATE ERROR: &errors.errorString{s:\"closed\"}\n", errOut.String())
 }
+
+// A command named help can be supplied by the caller. Unlike the built-in
+// helper, it is an ordinary command and belongs in the list of commands.
+func TestHelpShowsCustomHelpCommand(t *testing.T) {
+	for _, nested := range []bool{false, true} {
+		name := "root"
+		if nested {
+			name = "nested"
+		}
+		t.Run(name, func(t *testing.T) {
+			custom := &Command{Name: "help", Usage: "custom help topic", Action: noop}
+			owner := &Command{Name: "app", Commands: []*Command{custom}}
+			root, args := owner, []string{"--help"}
+			if nested {
+				owner.Name = "group"
+				root = &Command{Name: "app", Commands: []*Command{owner}}
+				args = []string{"group", "--help"}
+			}
+
+			out := mustRun(t, root, args...)
+			assert.Equal(t, []*Command{custom}, owner.VisibleCommands())
+			assert.Contains(t, out, "COMMANDS:")
+			assert.Contains(t, out, "custom help topic")
+		})
+	}
+}
