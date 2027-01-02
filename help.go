@@ -40,7 +40,8 @@ var HelpPrinter HelpPrinterFunc = DefaultPrintHelp
 // by the default template to wrap long lines.
 var HelpPrinterCustom HelpPrinterCustomFunc = DefaultPrintHelpCustom
 
-// VersionPrinter prints the version for the root Command.
+// VersionPrinter prints the version for the given command, which can be a
+// subcommand without a version of its own.
 var VersionPrinter = DefaultPrintVersion
 
 // ShowRootCommandHelp is an action that displays help for the root command.
@@ -255,14 +256,18 @@ func DefaultShowSubcommandHelp(cmd *Command) error {
 	return nil
 }
 
-// ShowVersion prints the version number of the root Command.
+// ShowVersion prints the version for the given command via VersionPrinter.
 func ShowVersion(cmd *Command) {
 	VersionPrinter(cmd)
 }
 
-// DefaultPrintVersion is the default implementation of VersionPrinter.
+// DefaultPrintVersion is the default implementation of VersionPrinter. It prints
+// the version of cmd, or of its nearest ancestor that has one.
 func DefaultPrintVersion(cmd *Command) {
-	_, _ = fmt.Fprintf(cmd.rootWriter(), "%v version %v\n", cmd.Name, cmd.Version)
+	// Not always the root: a command that an action runs has a parent too, but
+	// can have its own version and subcommands.
+	c := cmd.nearest(func(c *Command) bool { return c.Version != "" || c.parent == nil })
+	_, _ = fmt.Fprintf(cmd.rootWriter(), "%v version %v\n", c.Name, c.Version)
 }
 
 func handleTemplateError(err error) {

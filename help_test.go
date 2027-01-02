@@ -209,6 +209,38 @@ func TestHelpFlagWithCommandRunByShowCommandHelp(t *testing.T) {
 	assert.EqualError(t, err, "No help topic for 'nope'")
 }
 
+// The action of a subcommand can show the version of the nearest command that
+// has one.
+func TestShowVersionFromSubcommand(t *testing.T) {
+	showVersion := func(_ context.Context, cmd *Command) error {
+		ShowVersion(cmd)
+		return nil
+	}
+	leaf := &Command{Name: "leaf", Action: showVersion}
+	group := &Command{Name: "group", Commands: []*Command{leaf}}
+	cmd := &Command{Name: "app", Version: "1.2", Commands: []*Command{
+		{Name: "version", Action: showVersion},
+		group,
+	}}
+
+	assert.Equal(t, "app version 1.2\n", mustRun(t, cmd, "--version"))
+	assert.Equal(t, "app version 1.2\n", mustRun(t, cmd, "version"))
+	assert.Equal(t, "app version 1.2\n", mustRun(t, cmd, "group", "leaf"))
+
+	// A command that an action runs has a parent, but shows its own version.
+	outer := &Command{Name: "outer", Version: "7.8", Action: func(ctx context.Context, _ *Command) error {
+		return cmd.Run(ctx, []string{"app", "version"})
+	}}
+	assert.Equal(t, "app version 1.2\n", mustRun(t, outer))
+
+	group.Version = "5.6"
+	assert.Equal(t, "group version 5.6\n", mustRun(t, cmd, "group", "leaf"))
+	leaf.Version = "3.4"
+	assert.Equal(t, "leaf version 3.4\n", mustRun(t, cmd, "group", "leaf"))
+	cmd.Version, group.Version, leaf.Version = "", "", ""
+	assert.Equal(t, "app version \n", mustRun(t, cmd, "group", "leaf"))
+}
+
 // The parent of a command that an action runs does not list it.
 func TestHelpOfCommandRunByAction(t *testing.T) {
 	swap(t, &HelpPrinter, printHelpTopic)
